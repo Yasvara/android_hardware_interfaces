@@ -106,19 +106,8 @@ std::vector<std::string> getPredefinedApIfaceNames(bool is_bridged) {
     std::vector<std::string> ifnames;
     std::array<char, PROPERTY_VALUE_MAX> buffer;
     buffer.fill(0);
-// QTI_BEGIN: 2024-03-07: WLAN: Wifi: Add support to reuse lohs interface
-    property_get("vendor.wifi.lohs.sap.iface.inuse", buffer.data(), "false");
-    if (strcmp(buffer.data(),"true") == 0) {
-        buffer.fill(0);
-        if (property_get("vendor.wifi.lohs.sap.interface", buffer.data(), nullptr) == 0) {
-            return ifnames;
-        }
-    } else {
-        buffer.fill(0);
-        if (property_get("ro.vendor.wifi.sap.interface", buffer.data(), nullptr) == 0) {
-            return ifnames;
-        }
-// QTI_END: 2024-03-07: WLAN: Wifi: Add support to reuse lohs interface
+    if (property_get("ro.vendor.wifi.sap.interface", buffer.data(), nullptr) == 0) {
+        return ifnames;
     }
     ifnames.push_back(buffer.data());
     if (is_bridged) {
@@ -1006,27 +995,16 @@ ndk::ScopedAStatus WifiChip::removeIfaceInstanceFromBridgedApIfaceInternal(
     return ndk::ScopedAStatus::ok();
 }
 
-// Returns true if the device is identified as a desktop (PC type).
-bool isDesktopDevice() {
-    std::array<char, PROPERTY_VALUE_MAX> buffer;
-    if (property_get("ro.build.characteristics", buffer.data(), nullptr) > 0) {
-        std::string characteristics = buffer.data();
-        if (characteristics.find("desktop") != std::string::npos) {
-            LOG(INFO) << "Device identified as PC type via ro.build.characteristics.";
-            return true;
-        }
-    }
-    return false;
-}
-
 std::pair<std::shared_ptr<IWifiNanIface>, ndk::ScopedAStatus> WifiChip::createNanIfaceInternal() {
     if (!canCurrentModeSupportConcurrencyTypeWithCurrentTypes(IfaceConcurrencyType::NAN_IFACE)) {
         return {nullptr, createWifiStatus(WifiStatusCode::ERROR_NOT_AVAILABLE)};
     }
-    bool is_dedicated_iface = true;
-    std::shared_ptr<WifiNanIface> iface;
     std::string ifname = getPredefinedNanIfaceName();
-    if (isDesktopDevice()) {
+    bool is_dedicated_iface = (ifname != getFirstActiveWlanIfaceName());
+    std::shared_ptr<WifiNanIface> iface;
+    bool use_supplicant = property_get_bool("wifi.aware.use_supplicant", false);
+    LOG(INFO) << "Using Aware supplicant solution: " << (use_supplicant ? "true" : "false");
+    if (use_supplicant) {
         if (ifname.empty()) {
             return {nullptr, createWifiStatus(WifiStatusCode::ERROR_UNKNOWN)};
         }

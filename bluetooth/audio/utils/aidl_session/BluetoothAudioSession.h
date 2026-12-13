@@ -101,13 +101,6 @@ struct PortStatusCallbacks {
      * @param: allowed - indicates if low latency mode is allowed
      ***/
     std::function<void(uint16_t cookie, bool allowed)> low_latency_mode_allowed_cb_;
-    /***
-     * soft_audio_configuration_changed_cb_ - when the Bluetooth stack change
-     * the streamMap during the streaming, the BluetoothAudioProvider will invoke
-     * this callback to report to the bluetooth_audio module.
-     * @param: cookie - indicates which bluetooth_audio output should handle
-     ***/
-    std::function<void(uint16_t cookie)> soft_audio_configuration_changed_cb_;
 };
 
 class BluetoothAudioSession {
@@ -165,12 +158,6 @@ class BluetoothAudioSession {
     const AudioConfiguration GetAudioConfig();
 
     /***
-     * The control function is for the bluetooth_audio module to get the current
-     * LE audio connection map
-     ***/
-    const AudioConfiguration GetLeAudioConnectionMap();
-
-    /***
      * The report function is used to report that the Bluetooth stack has notified
      * the audio configuration changed, and will invoke
      * audio_configuration_changed_cb_ to notify registered bluetooth_audio
@@ -223,11 +210,10 @@ class BluetoothAudioSession {
     std::unique_ptr<DataMQ> data_mq_;
     // audio data configuration for both software and offloading
     std::unique_ptr<AudioConfiguration> audio_config_;
-    std::unique_ptr<AudioConfiguration> leaudio_connection_map_;
     std::vector<LatencyMode> latency_modes_;
     bool low_latency_allowed_ = true;
-    // saving those steaming state based on the session_type
-    bool is_streaming_ = false;
+    const int fmq_write_timeout_ms_;
+    const int fmq_read_timeout_ms_;
 
     // saving those registered bluetooth_audio's callbacks
     std::unordered_map<uint16_t, std::shared_ptr<struct PortStatusCallbacks>> observers_;
@@ -237,6 +223,10 @@ class BluetoothAudioSession {
     // invoking the registered session_changed_cb_
     void ReportSessionStatus();
     bool IsSessionReadyInternal();
+    static inline bool IsHfpSoftwareSession(const SessionType& session_type) {
+        return session_type == SessionType::HFP_SOFTWARE_ENCODING_DATAPATH ||
+               session_type == SessionType::HFP_SOFTWARE_DECODING_DATAPATH;
+    }
 
     static inline std::atomic<bool> is_aidl_checked = false;
     static inline std::atomic<bool> is_aidl_available = false;

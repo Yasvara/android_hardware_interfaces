@@ -55,6 +55,8 @@ class GraphicsCompositionTestBase : public ::testing::Test {
         setUpDisplayProperties();
 
         for (const auto& display : mAllDisplays) {
+            EXPECT_TRUE(
+                    mComposerClient->setPowerMode(display.getDisplayId(), PowerMode::ON).isOk());
             // explicitly disable vsync
             EXPECT_TRUE(mComposerClient->setVsync(display.getDisplayId(), /*enable*/ false).isOk());
         }
@@ -213,9 +215,9 @@ TEST_P(GraphicsCompositionTest, SingleSolidColorLayer) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             // if hwc cannot handle and asks for composition change, just skip the test on this
             // display->
@@ -283,9 +285,9 @@ TEST_P(GraphicsCompositionTest, SetLayerBuffer) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
 
             if (!mDisplayProperties.at(display.getDisplayId())
@@ -352,9 +354,9 @@ TEST_P(GraphicsCompositionTest, SetLayerBufferNoEffect) {
             ASSERT_NO_FATAL_FAILURE(readbackBuffer.setReadbackBuffer());
 
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
 
             if (!mDisplayProperties.at(display.getDisplayId())
@@ -499,9 +501,9 @@ TEST_P(GraphicsCompositionTest, ClientComposition) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
 
             auto changedCompositionTypes =
@@ -543,9 +545,9 @@ TEST_P(GraphicsCompositionTest, ClientComposition) {
                                                 std::vector<common::Rect>(1, damage), 1.f);
                 layer->setToClientComposition(mDisplayProperties.at(display.getDisplayId()).writer);
                 mDisplayProperties.at(display.getDisplayId())
-                        .writer.validateDisplay(display.getDisplayId(),
-                                                ComposerClientWriter::kNoTimestamp,
-                                                ComposerClientWrapper::kNoFrameIntervalNs);
+                        .writer.validateDisplay(
+                                display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                                ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
                 execute(display.getDisplayId());
                 changedCompositionTypes =
                         mDisplayProperties.at(display.getDisplayId())
@@ -567,13 +569,12 @@ TEST_P(GraphicsCompositionTest, ClientComposition) {
 
 void generateLuts(Luts* luts, LutProperties::Dimension dimension, int32_t size,
                   LutProperties::SamplingKey key) {
-    size_t numElements = dimension == LutProperties::Dimension::ONE_D
-                                ? static_cast<size_t>(size)
-                                : static_cast<size_t>(size * size * size) * 3;
-    size_t bufferSize = numElements * sizeof(float);
+    size_t bufferSize = dimension == LutProperties::Dimension::ONE_D
+                                ? static_cast<size_t>(size) * sizeof(float)
+                                : static_cast<size_t>(size * size * size) * sizeof(float);
     int32_t fd = ashmem_create_region("lut_shared_mem", bufferSize);
     void* ptr = mmap(nullptr, bufferSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    std::vector<float> buffers(numElements, 0.5f);
+    std::vector<float> buffers(static_cast<size_t>(size), 0.5f);
     memcpy(ptr, buffers.data(), bufferSize);
     munmap(ptr, bufferSize);
     luts->pfd = ndk::ScopedFileDescriptor(fd);
@@ -667,26 +668,24 @@ TEST_P(GraphicsCompositionTest, Luts) {
 
                     std::vector<std::shared_ptr<TestLayer>> layers = {layer};
 
-                    std::unique_ptr<ReadbackBuffer> readbackBuffer;
-                    if (l.dimension == LutProperties::Dimension::ONE_D) {
-                        readbackBuffer = std::make_unique<ReadbackBuffer>(
-                                display.getDisplayId(), mComposerClient, display.getDisplayWidth(),
-                                display.getDisplayHeight(),
-                                mDisplayProperties.at(display.getDisplayId()).pixelFormat, dataspace);
-                        ASSERT_NO_FATAL_FAILURE(readbackBuffer->setReadbackBuffer());
-                    }
+                    ReadbackBuffer readbackBuffer(
+                            display.getDisplayId(), mComposerClient, display.getDisplayWidth(),
+                            display.getDisplayHeight(),
+                            mDisplayProperties.at(display.getDisplayId()).pixelFormat, dataspace);
+                    ASSERT_NO_FATAL_FAILURE(readbackBuffer.setReadbackBuffer());
 
                     writeLayers(layers, display.getDisplayId());
                     ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId())
                                         .reader.takeErrors()
                                         .empty());
                     mDisplayProperties.at(display.getDisplayId())
-                            .writer.validateDisplay(display.getDisplayId(),
-                                                    ComposerClientWriter::kNoTimestamp,
-                                                    ComposerClientWrapper::kNoFrameIntervalNs);
+                            .writer.validateDisplay(
+                                    display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                                    ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
                     execute(display.getDisplayId());
 
                     // We should be guaranteed to use DPU composition here
+                    ASSERT_TRUE(supportsHlg);
                     auto changedCompositionTypes =
                             mDisplayProperties.at(display.getDisplayId())
                                     .reader.takeChangedCompositionTypes(display.getDisplayId());
@@ -699,16 +698,11 @@ TEST_P(GraphicsCompositionTest, Luts) {
                                         .reader.takeErrors()
                                         .empty());
 
-                    // Some devices have a 3D LUT that's applied in nonlinear space.
-                    // This will be addressed in a future HAL revision, but we work
-                    // around it in VTS by skipping verification for 3D LUTs for now.
-                    if (l.dimension == LutProperties::Dimension::ONE_D) {
-                        ReadbackHelper::fillColorsArea(
-                                expectedColors, display.getDisplayWidth(), coloredSquare,
-                                {188.f / 255.f, 188.f / 255.f, 188.f / 255.f, 1.0f});
-                        ASSERT_NO_FATAL_FAILURE(readbackBuffer->checkReadbackBuffer(expectedColors));
-                    }
+                    ReadbackHelper::fillColorsArea(
+                            expectedColors, display.getDisplayWidth(), coloredSquare,
+                            {188.f / 255.f, 188.f / 255.f, 188.f / 255.f, 1.0f});
 
+                    ASSERT_NO_FATAL_FAILURE(readbackBuffer.checkReadbackBuffer(expectedColors));
                     mComposerClient->destroyLayer(
                             display.getDisplayId(), layer->getLayer(),
                             &mDisplayProperties.at(display.getDisplayId()).writer);
@@ -732,6 +726,12 @@ TEST_P(GraphicsCompositionTest, MixedColorSpaces) {
     }
 
     for (const DisplayWrapper& display : mAllDisplays) {
+        EXPECT_TRUE(mComposerClient->setPowerMode(display.getDisplayId(), PowerMode::OFF).isOk());
+    }
+
+    for (const DisplayWrapper& display : mAllDisplays) {
+        EXPECT_TRUE(mComposerClient->setPowerMode(display.getDisplayId(), PowerMode::ON).isOk());
+
         ASSERT_TRUE(
                 mComposerClient
                         ->setClientTargetSlotCount(display.getDisplayId(), kClientTargetSlotCount)
@@ -786,9 +786,9 @@ TEST_P(GraphicsCompositionTest, MixedColorSpaces) {
             writeLayers({srgbLayer, displayP3Layer}, display.getDisplayId());
 
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
 
             auto changedCompositionTypes =
@@ -811,6 +811,8 @@ TEST_P(GraphicsCompositionTest, MixedColorSpaces) {
             mComposerClient->destroyLayer(display.getDisplayId(), displayP3Layer->getLayer(),
                     &mDisplayProperties.at(display.getDisplayId()).writer);
         }
+
+        EXPECT_TRUE(mComposerClient->setPowerMode(display.getDisplayId(), PowerMode::OFF).isOk());
     }
 }
 
@@ -885,9 +887,9 @@ TEST_P(GraphicsCompositionTest, DeviceAndClientComposition) {
             clientLayer->setZOrder(0);
             clientLayer->write(mDisplayProperties.at(display.getDisplayId()).writer);
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
 
             auto changedCompositionTypes =
@@ -927,9 +929,9 @@ TEST_P(GraphicsCompositionTest, DeviceAndClientComposition) {
             clientLayer->setToClientComposition(
                     mDisplayProperties.at(display.getDisplayId()).writer);
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             changedCompositionTypes =
                     mDisplayProperties.at(display.getDisplayId())
@@ -987,9 +989,9 @@ TEST_P(GraphicsCompositionTest, SetLayerDamage) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1020,9 +1022,9 @@ TEST_P(GraphicsCompositionTest, SetLayerDamage) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId())
@@ -1073,9 +1075,9 @@ TEST_P(GraphicsCompositionTest, SetLayerPlaneAlpha) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1146,9 +1148,9 @@ TEST_P(GraphicsCompositionTest, SetLayerSourceCrop) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1217,9 +1219,9 @@ TEST_P(GraphicsCompositionTest, SetLayerZOrder) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1245,9 +1247,9 @@ TEST_P(GraphicsCompositionTest, SetLayerZOrder) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId())
                                 .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1321,9 +1323,9 @@ TEST_P(GraphicsCompositionTest, SetLayerBrightnessDims) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1481,9 +1483,9 @@ TEST_P(GraphicsBlendModeCompositionTest, None) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1533,9 +1535,9 @@ TEST_P(GraphicsBlendModeCompositionTest, Coverage) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1583,9 +1585,9 @@ TEST_P(GraphicsBlendModeCompositionTest, Premultiplied) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1690,9 +1692,9 @@ TEST_P(GraphicsTransformCompositionTest, FLIP_H) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1746,9 +1748,9 @@ TEST_P(GraphicsTransformCompositionTest, FLIP_V) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1802,9 +1804,9 @@ TEST_P(GraphicsTransformCompositionTest, ROT_180) {
             writeLayers(layers, display.getDisplayId());
             ASSERT_TRUE(mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
             mDisplayProperties.at(display.getDisplayId())
-                    .writer.validateDisplay(display.getDisplayId(),
-                                            ComposerClientWriter::kNoTimestamp,
-                                            ComposerClientWrapper::kNoFrameIntervalNs);
+                    .writer.validateDisplay(
+                            display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                            ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
             execute(display.getDisplayId());
             if (!mDisplayProperties.at(display.getDisplayId())
                          .reader.takeChangedCompositionTypes(display.getDisplayId())
@@ -1911,9 +1913,9 @@ TEST_P(GraphicsColorManagementCompositionTest, ColorConversion) {
                 ASSERT_TRUE(
                         mDisplayProperties.at(display.getDisplayId()).reader.takeErrors().empty());
                 mDisplayProperties.at(display.getDisplayId())
-                        .writer.validateDisplay(display.getDisplayId(),
-                                                ComposerClientWriter::kNoTimestamp,
-                                                ComposerClientWrapper::kNoFrameIntervalNs);
+                        .writer.validateDisplay(
+                                display.getDisplayId(), ComposerClientWriter::kNoTimestamp,
+                                ComposerClientWrapper::kNoFrameIntervalNs, std::nullopt);
                 execute(display.getDisplayId());
                 if (!mDisplayProperties.at(display.getDisplayId())
                              .reader.takeChangedCompositionTypes(display.getDisplayId())
